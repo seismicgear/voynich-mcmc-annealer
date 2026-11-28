@@ -79,8 +79,6 @@ def anneal(
     movable_idx = np.arange(n_tokens - 1)
     if locked_letters is not None:
         movable_idx = movable_idx[locked_letters[: n_tokens - 1] < 0]
-    if len(movable_idx) < 2:
-        raise ValueError("fewer than two unlocked tokens — nothing to search")
     cooling = (t_end / t_start) ** (1.0 / max(iterations - 1, 1))
 
     for restart in range(restarts):
@@ -89,13 +87,21 @@ def anneal(
             pinned = locked_letters >= 0
             key[:, pinned] = locked_letters[pinned]
         score = view.score(key, logp)
+        if len(movable_idx) == 0:
+            # All assignments are fixed; score the completed key without
+            # attempting proposals or counting an annealing restart.
+            return AnnealResult(
+                best_key=key,
+                best_score=score,
+                elapsed_sec=time.time() - t0,
+            )
         best_key = key.copy()
         best_score = score
         temp = t_start
 
         for it in range(iterations):
             state = int(rng.integers(0, n_states))
-            if rng.random() < p_swap:
+            if len(movable_idx) > 1 and rng.random() < p_swap:
                 a, b = rng.choice(movable_idx, size=2, replace=False)
                 key[state, a], key[state, b] = key[state, b], key[state, a]
                 undo = ("swap", state, int(a), int(b))
@@ -369,8 +375,6 @@ def anneal_anagram(
     movable_idx = np.arange(n_tokens)
     if locked_letters is not None:
         movable_idx = movable_idx[locked_letters < 0]
-    if len(movable_idx) < 2:
-        raise ValueError("fewer than two unlocked tokens — nothing to search")
     cooling = (t_end / t_start) ** (1.0 / max(iterations - 1, 1))
 
     for restart in range(restarts):
@@ -383,12 +387,20 @@ def anneal_anagram(
             key[pinned] = locked_letters[pinned]
 
         score = scorer.reset(key)
+        if len(movable_idx) == 0:
+            # All assignments are fixed; score the completed key without
+            # attempting proposals or counting an annealing restart.
+            return AnnealResult(
+                best_key=key,
+                best_score=score,
+                elapsed_sec=time.time() - t0,
+            )
         best_key = key.copy()
         best_score = score
         temp = t_start
 
         for it in range(iterations):
-            if rng.random() < p_swap:
+            if len(movable_idx) > 1 and rng.random() < p_swap:
                 a, b = (int(x) for x in rng.choice(movable_idx, size=2, replace=False))
                 key[a], key[b] = key[b], key[a]
                 changed = [a, b]
