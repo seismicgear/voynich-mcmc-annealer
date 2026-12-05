@@ -1,5 +1,11 @@
 # Claude instructions
 
+<!-- BEGIN KI-MODEL-INSTRUCTION-ROUTING -->
+## Model instruction routing
+
+`CLAUDE.md` applies to Claude models. Other agents follow applicable `AGENTS.md` instructions and use `CLAUDE.md` only as a fallback where no applicable `AGENTS.md` exists. This includes nested files: an applicable ancestor `AGENTS.md` prevents fallback to a nested `CLAUDE.md`. References to `CLAUDE.md` elsewhere in this file follow this rule. The routing rule does not change architecture, security floors, owner Stop, verification requirements, or Claude-only safeguards in applicable instructions.
+<!-- END KI-MODEL-INSTRUCTION-ROUTING -->
+
 <!-- BEGIN KI-CLAUDE-OWNER-CONTROL -->
 ## For Claude models
 
