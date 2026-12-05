@@ -1,8 +1,17 @@
 # Post-quantum roadmap: voynich-mcmc-annealer
 
-**Research date:** December 4, 2026 (America/Denver). **State:** source-grounded implementation roadmap; no cryptographic migration, tests, deployment, or qualification is claimed by this document.
+**Research date:** December 4, 2026 (America/Denver). **Execution revision:** December 5, 2026. Complete the implementation and required verification below.
 
 **Inspected source:** `release/consolidated` at `3ad870a2b6ce7c6692ef8dda6d484130c90159a9`. Publish through the existing consolidated branch after rechecking its head; preserve concurrent work and existing branch controls.
+
+## Execution
+
+Implement this repository through compilation, tests and its authorized runtime workflow before advancing to unrelated work. Inspect the files needed for the current change and follow immediate dependencies as they are reached. Enter another repository only to implement a dependency this change needs, then return.
+
+Reproduce failures, repair their cause and rerun the failing operation using existing authorized resources. Keep compiler errors, native bindings, toolchain setup and provider integration in the active task until they work. A checkpoint or dependency label never substitutes for the repair.
+
+Use the specified cryptographic profile. Resolve implementation questions in source or a focused experiment, then continue the code. Preserve the required security, recovery and performance tests. Publish through existing branch policy and preserve custody, tenant isolation, owner Stop and spending controls. Report the changed commit, actual check result and next executable action concisely.
+
 
 ## Threat and selection basis
 
@@ -16,15 +25,15 @@ This is a local Python/Flask research workbench with an Electron/PyInstaller des
 
 `voynich/corpus.py` downloads public reference and transcription text with urllib from mutable upstream locations. `requirements.txt` and `pyproject.toml` use dependency ranges; the Electron manifest also uses version ranges. `.github/workflows/release.yml` builds installer candidates and publishes GitHub releases only on version tags. A historical README statement about absent releases is not proof of today's release state.
 
-The fastest useful migration protects distribution and research reproducibility first, with confidential transport only where the actual path requires it. Preserve offline research, hypothesis semantics, held-out separation, and existing benchmark acceptance criteria.
+Start with distribution integrity and research reproducibility, and protect confidential transport where the actual path requires it. Preserve offline research, hypothesis semantics, held-out separation, and existing benchmark acceptance criteria.
 
 ## Work packages
 
-### 1. Freeze input and build provenance
+### 1. Implement input and build provenance
 
 Extend `voynich/corpus.py` with a versioned corpus acquisition manifest: exact upstream revision/URL, download bytes and length, SHA-256 plus additive SHA-512, normalization code/configuration, transcriber selection, license/notice identity, and derived corpus digest. Changed upstream bytes must create a new explicit dataset version; a successful HTTPS download cannot silently overwrite the identity of a prior experiment.
 
-Pin reproducible Python/build and Electron dependency resolution through the current packaging process. Preserve the current app architecture. **Proposed artifacts:** `data/corpus-manifest.json` and `release/PQC_RELEASE.json`; these are new implementation targets. Do not vendor private datasets or credentials into the public repository.
+Pin reproducible Python/build and Electron dependency resolution through the current packaging process. Preserve the current app architecture. **Implement these artifacts:** `data/corpus-manifest.json` and `release/PQC_RELEASE.json`; these are new implementation targets. Do not vendor private datasets or credentials into the public repository.
 
 ### 2. Authenticate final installers and accepted corpus versions
 
@@ -52,13 +61,13 @@ Negative cases include changed corpus bytes at the same URL, stale normalization
 
 KQRS 0.4.1-draft in `docs/kqrs/` supplies G-01, Q-01 where a private network path exists, Q-02–Q-07/Q-10, P-07/P-08/P-10, A-05/A-09, I-03/I-04/I-06/I-08 and V-01/V-02/V-07. This public roadmap does not expose private counterpart source or topology. No Vercel Preview, new service, live paid model call, capacity purchase or Windows signing change is required.
 
-## Authorized strengthening and non-decreasing security
+## Required security and implementation limits
 
-Agents implementing this roadmap are authorized to adopt stronger supported algorithms, parameter sets, maintained dependencies, protocol versions and protective controls when comparative primary-source evidence and qualification establish compatibility and improvement. Preserve the current architecture, feature semantics, operational authority, owner Stop, approved costs and deployment controls. Record the exact change, reason, dependency versions and before/after evidence. This delegation does not authorize weaker security, new spending, an unreviewed construction or self-issued trust.
+Implement the specified cryptographic profile through the existing architecture and supported runtimes. Resolve a concrete implementation question in source or a focused experiment, then finish the affected code and tests. Preserve feature semantics, operational authority, owner Stop, approved costs and deployment controls. Maintain the required security floor, reviewed composition and independently provisioned trust.
 
 Maintain a versioned security floor and monotonically advancing policy/key epochs in every applicable trust and recovery path. Required classical and PQ components use AND verification of the same context-bound statement; failure of either, unsupported suites, missing keys, parser errors and provider outages fail closed for the protected effect. Never fall back to a weaker algorithm or restore a revoked epoch to obtain availability. Rollback is allowed only to a demonstrably security-equivalent or stronger configuration that still satisfies the current floor. Preserve historical verification without reopening historical authority.
 
-NEVER weaken cryptographic strength, proof relations, privacy, tenant isolation, current revocation, delegated authority, owner Stop, protected effect fences, test coverage or acceptance thresholds to gain speed, compatibility, a passing score or apparent completion. Protect issuer/root keys, canonical policy and the acceptance evaluator from candidate/agent self-modification; a candidate cannot choose its own trust root, rewrite its qualification evidence or promote itself. A required boundary that is not yet qualified remains an explicit migration gap, not a permitted weaker fallback.
+NEVER weaken cryptographic strength, proof relations, privacy, tenant isolation, current revocation, delegated authority, owner Stop, protected effect fences, test coverage or acceptance thresholds to gain speed, compatibility, a passing score or apparent completion. Protect issuer/root keys, canonical policy and the acceptance evaluator from candidate/agent self-modification; a candidate cannot choose its own trust root, rewrite its qualification evidence or promote itself. Complete every required boundary and its actual verification without introducing a weaker fallback.
 
 ## Preserved performance qualification
 
