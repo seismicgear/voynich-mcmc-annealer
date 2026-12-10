@@ -1,7 +1,7 @@
 {
   "name": "voynich-workbench-desktop",
   "version": "3.2.0",
-  "description": "Voynich Decipherment Workbench \u2014 desktop shell",
+  "description": "Voynich Decipherment Workbench — desktop shell",
   "author": "Montgomery Kuykendall",
   "license": "MIT",
   "main": "main.js",
@@ -10,8 +10,8 @@
     "dist": "electron-builder --publish never"
   },
   "devDependencies": {
-    "electron": "^33.0.0",
-    "electron-builder": "^25.1.8"
+    "electron": "45.1.0",
+    "electron-builder": "25.1.8"
   },
   "build": {
     "appId": "com.kuykendall.voynichworkbench",
@@ -21,14 +21,15 @@
       "buildResources": "build"
     },
     "files": [
-      "main.js"
+      "main.js",
+      "custody.js"
     ],
     "extraResources": [
       {
-        "from": "../dist",
+        "from": "../dist/backend",
         "to": "backend",
         "filter": [
-          "VoynichWorkbench*"
+          "**/*"
         ]
       },
       {
@@ -38,6 +39,10 @@
       {
         "from": "../DATA-NOTICES.md",
         "to": "DATA-NOTICES.md"
+      },
+      {
+        "from": "Custody-Host.ps1",
+        "to": "custody/Custody-Host.ps1"
       }
     ],
     "linux": {
@@ -63,6 +68,7 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true
-    }
+    },
+    "beforePack": "./release-hook.js"
   }
 }

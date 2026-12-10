@@ -11,6 +11,8 @@ makes about the Voynich text itself.
 
 from __future__ import annotations
 
+from . import evidence
+
 from typing import Callable
 
 import numpy as np
@@ -54,7 +56,7 @@ def make_synthetic_cipher(
 
     Returns (encoded_corpus, true_key, plaintext_char_ids) where
     plaintext_char_ids aligns 1:1 with the corpus token stream."""
-    rng = np.random.default_rng(seed)
+    rng = evidence.numpy_rng(seed, "synthetic.make_synthetic_cipher.rng-1")
     ids = encode_text(plaintext)
     letters = sorted({int(i) for i in ids if i != SPACE_ID})
 
@@ -87,6 +89,9 @@ def make_synthetic_cipher(
         true_key[0, tok] = letter
 
     plain_ids = decode_stream(true_key, corpus)
+    evidence.retain_struct("make_synthetic_cipher-encoded-corpus", corpus)
+    evidence.record_value("synthetic-generated-input", {"generator": "make_synthetic_cipher",
+        "plaintext": plaintext, "true_key": true_key, "plain_ids": plain_ids})
     return corpus, true_key, plain_ids
 
 
@@ -99,7 +104,7 @@ def make_abbreviation_cipher(
     glyph alphabet.
 
     Returns (encoded_corpus, true_expansion_key, plaintext_char_ids)."""
-    rng = np.random.default_rng(seed)
+    rng = evidence.numpy_rng(seed, "synthetic.make_abbreviation_cipher.rng-1")
     words = [w for w in plaintext.split() if w]
 
     bigram_counts = collections.Counter()
@@ -144,6 +149,9 @@ def make_abbreviation_cipher(
             true_key[tok, 1] = char_id[unit[1]]
 
     plain_ids = expand_stream(true_key, corpus.token_stream)
+    evidence.retain_struct("make_abbreviation_cipher-encoded-corpus", corpus)
+    evidence.record_value("synthetic-generated-input", {"generator": "make_abbreviation_cipher",
+        "plaintext": plaintext, "true_key": true_key, "plain_ids": plain_ids})
     return corpus, true_key, plain_ids
 
 
@@ -183,7 +191,7 @@ def make_anagram_cipher(
     Returns (tokenized_lines, vocab, true_key, occurrences) where
     occurrences pairs each word occurrence's ciphertext type with the
     original plaintext word."""
-    rng = np.random.default_rng(seed)
+    rng = evidence.numpy_rng(seed, "synthetic.make_anagram_cipher.rng-1")
     words = [w for w in plaintext.split() if w]
 
     letters = sorted({ch for w in words for ch in w})
@@ -206,6 +214,9 @@ def make_anagram_cipher(
     true_key = np.zeros(len(vocab), dtype=np.int64)
     for ch, tok in letter_to_token.items():
         true_key[tok] = ord(ch) - 97
+    evidence.record_value("synthetic-generated-input", {"generator": "make_anagram_cipher",
+        "plaintext": plaintext, "lines": lines, "vocabulary": vocab,
+        "true_key": true_key, "occurrences": occurrences})
     return lines, vocab, true_key, occurrences
 
 
@@ -246,7 +257,7 @@ def _run_anagram_benchmark(
             hits += 1
     accuracy = hits / max(len(occurrences), 1)
 
-    rng = np.random.default_rng(seed)
+    rng = evidence.numpy_rng(seed, "synthetic._run_anagram_benchmark.rng-1")
     rand_scores = [
         scorer.score_key(rng.integers(0, 26, size=len(vocab), dtype=np.int64))
         for _ in range(20)
@@ -258,6 +269,11 @@ def _run_anagram_benchmark(
         preview_words.append(match_words[ti] if matched[ti] else "?" * len(toks))
         truth_words.append(original)
 
+    evidence.record_value("benchmark-raw-outcome", {"mode": "anagram",
+        "matched": matched, "match_words": match_words, "type_index": type_index,
+        "occurrences": occurrences, "true_key": true_key, "best_key": result.best_key,
+        "random_anchor_scores": rand_scores, "accuracy": accuracy,
+        "stopped_early": result.stopped_early})
     return {
         "mode": "anagram",
         "accuracy": accuracy,
@@ -285,7 +301,7 @@ def make_null_cipher(
     diplomatic ciphers, e.g. Tranchedino's ledger).
 
     Returns (encoded_corpus, true_expansion_key, plaintext_char_ids)."""
-    rng = np.random.default_rng(seed)
+    rng = evidence.numpy_rng(seed, "synthetic.make_null_cipher.rng-1")
     words = [w for w in plaintext.split() if w]
     letters = sorted({ch for w in words for ch in w})
 
@@ -319,6 +335,9 @@ def make_null_cipher(
     # null tokens keep (NO_CHAR, NO_CHAR): they decode to nothing
 
     plain_ids = expand_stream(true_key, corpus.token_stream)
+    evidence.retain_struct("make_null_cipher-encoded-corpus", corpus)
+    evidence.record_value("synthetic-generated-input", {"generator": "make_null_cipher",
+        "plaintext": plaintext, "true_key": true_key, "plain_ids": plain_ids})
     return corpus, true_key, plain_ids
 
 
@@ -332,7 +351,7 @@ def make_nomenclator_cipher(
     Returns (lines, vocab, true_subst_key, true_codebook, occurrences)
     where occurrences pairs each word's ciphertext token tuple with the
     original plaintext word."""
-    rng = np.random.default_rng(seed)
+    rng = evidence.numpy_rng(seed, "synthetic.make_nomenclator_cipher.rng-1")
     words = [w for w in plaintext.split() if w]
 
     counts = collections.Counter(w for w in words if len(w) >= 3)
@@ -365,6 +384,9 @@ def make_nomenclator_cipher(
     for ch, tok in letter_to_token.items():
         true_key[tok] = ord(ch) - 97
     true_codebook = {(tok,): w for w, tok in code_token.items()}
+    evidence.record_value("synthetic-generated-input", {"generator": "make_nomenclator_cipher",
+        "plaintext": plaintext, "lines": lines, "vocabulary": vocab,
+        "true_key": true_key, "true_codebook": true_codebook, "occurrences": occurrences})
     return lines, vocab, true_key, true_codebook, occurrences
 
 
@@ -410,7 +432,7 @@ def _run_nomenclator_benchmark(
     hits = sum(decode_type(toks) == w for toks, w in occurrences)
     accuracy = hits / max(len(occurrences), 1)
 
-    rng = np.random.default_rng(seed)
+    rng = evidence.numpy_rng(seed, "synthetic._run_nomenclator_benchmark.rng-1")
     rand_scores = [
         scorer.score_key(rng.integers(0, 26, size=len(vocab), dtype=np.int64))
         for _ in range(20)
@@ -418,6 +440,11 @@ def _run_nomenclator_benchmark(
     preview = " ".join(decode_type(t) for t, _ in occurrences[:50])[:300]
     truth = " ".join(w for _, w in occurrences[:50])[:300]
 
+    evidence.record_value("benchmark-raw-outcome", {"mode": "nomenclator",
+        "codebook": codebook, "code_words": scorer.code_words, "occurrences": occurrences,
+        "true_key": true_key, "true_codebook": true_codebook, "best_key": key,
+        "random_anchor_scores": rand_scores, "accuracy": accuracy,
+        "stopped_early": result.stopped_early})
     return {
         "mode": "nomenclator",
         "accuracy": accuracy,
@@ -450,6 +477,10 @@ def _split_for_benchmark(text: str, cipher_chars: int) -> tuple[str, str]:
     sample = text[cut : cut + cipher_chars]
     # Align to word boundaries.
     sample = sample[sample.find(" ") + 1 : sample.rfind(" ")]
+    evidence.record_value("benchmark-heldout-split", {
+        "cipher_chars": cipher_chars, "cut": cut, "reference_length": len(text),
+        "language_model_training_text": lm_text, "heldout_plaintext": sample,
+        "rule": "head for training; requested tail slice aligned to complete words"})
     return lm_text, sample
 
 
@@ -474,6 +505,9 @@ def run_benchmark(
     expansion keys allowed to decode tokens to nothing.
     mode 'anagram': letters shuffled inside every word, solved with
     word-level dictionary scoring."""
+    evidence.record_value("benchmark-effective-configuration", {"order": order,
+        "cipher_chars": cipher_chars, "iterations": iterations, "restarts": restarts,
+        "seed": seed, "mode": mode})
     lm_text, sample = _split_for_benchmark(text, cipher_chars)
     if mode == "anagram":
         return _run_anagram_benchmark(
@@ -546,6 +580,11 @@ def run_benchmark(
     preview = "".join(ALPHABET[i] for i in decoded[:300])
     truth = "".join(ALPHABET[i] for i in plain_ids[:300])
 
+    evidence.record_value("benchmark-raw-outcome", {"mode": mode,
+        "decoded": decoded, "plain_ids": plain_ids, "true_key": true_key,
+        "best_key": result.best_key, "true_score": true_score,
+        "random_anchor_scores": rand_scores, "accuracy": accuracy,
+        "stopped_early": result.stopped_early})
     return {
         "mode": mode,
         "accuracy": accuracy,

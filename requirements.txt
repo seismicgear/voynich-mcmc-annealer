@@ -1,5 +1,2 @@
-numpy>=1.24
-flask>=3.0
-matplotlib>=3.7    # legacy experiment plots only
-pytest>=7.0
-pypinyin>=0.50   # Chinese reference corpus (pinyin romanization)
+# Exact runtime and existing development/scientific dependencies.
+-r requirements.lock

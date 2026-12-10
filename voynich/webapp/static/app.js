@@ -1,6 +1,65 @@
 /* Voynich Decipherment Workbench — frontend. Vanilla JS, polling API. */
 "use strict";
 
+const capabilityKey = "voynich.local-capability.v1";
+let localCapability = null;
+const launchFragment = new URLSearchParams(window.location.hash.slice(1));
+const launchCapability = launchFragment.get("cap");
+if (window.location.hash) {
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+}
+try {
+  if (launchCapability !== null) {
+    sessionStorage.removeItem(capabilityKey);
+    if (/^[0-9a-f]{64}$/.test(launchCapability)) {
+      sessionStorage.setItem(capabilityKey, launchCapability);
+    }
+  }
+  localCapability = sessionStorage.getItem(capabilityKey);
+} catch {
+  localCapability = launchCapability;
+}
+if (!/^[0-9a-f]{64}$/.test(localCapability || "")) localCapability = null;
+
+function showApiError(error) {
+  const pill = document.querySelector("#data-pill");
+  if (pill) {
+    pill.className = "pill bad";
+    pill.textContent = error instanceof Error ? error.message : String(error);
+  }
+}
+
+async function apiFetch(resource, options = {}) {
+  const url = new URL(resource, window.location.href);
+  if (url.origin !== window.location.origin || !url.pathname.startsWith("/api/")) {
+    throw new Error("unsupported workbench request");
+  }
+  if (!localCapability) {
+    throw new Error("Open this window from the current workbench launch.");
+  }
+  const headers = new Headers(options.headers);
+  headers.set("X-Voynich-Capability", localCapability);
+  const response = await window.fetch(url, {
+    ...options, headers, credentials: "omit", mode: "same-origin",
+    redirect: "error", cache: "no-store",
+  });
+  if (response.status === 401) {
+    localCapability = null;
+    try { sessionStorage.removeItem(capabilityKey); } catch {}
+    throw new Error("This launch is no longer authorized. Open the current workbench window.");
+  }
+  if (!response.ok) {
+    const message = await response.json().catch(() => ({}));
+    throw new Error(message.error || ("Request failed (" + response.status + ")."));
+  }
+  return response;
+}
+
+window.addEventListener("unhandledrejection", (event) => {
+  showApiError(event.reason);
+  event.preventDefault();
+});
+
 const $ = (sel) => document.querySelector(sel);
 
 let openRunId = null;
@@ -18,7 +77,8 @@ document.querySelectorAll(".tab").forEach((btn) => {
 
 /* ---------- data status ---------- */
 async function refreshData() {
-  const st = await fetch("/api/data/status").then((r) => r.json());
+  const st = await apiFetch("/api/data/status").then((r) => r.json());
+  renderDatasetVersions(st.datasets || {});
   const pill = $("#data-pill");
   if (st.ready) {
     pill.textContent = "data ready";
@@ -36,18 +96,18 @@ async function refreshData() {
     items.push(["Reference corpus: " + lang, ok]);
   }
   list.innerHTML = items
-    .map(([name, ok]) => `<li class="${ok ? "ok" : "missing"}">${name}</li>`)
+    .map(([name, ok]) => `<li class="${ok ? "ok" : "missing"}">${escapeHtml(name)}</li>`)
     .join("");
   if (st.download && st.download.status === "error") {
-    list.innerHTML += `<li class="missing">Download error: ${st.download.error}</li>`;
+    list.innerHTML += `<li class="missing">Download error: ${escapeHtml(st.download.error)}</li>`;
   }
 }
 
 $("#download-data").addEventListener("click", async () => {
-  await fetch("/api/data/download", { method: "POST" });
+  await apiFetch("/api/data/download", { method: "POST" });
   const poll = setInterval(async () => {
     await refreshData();
-    const st = await fetch("/api/data/status").then((r) => r.json());
+    const st = await apiFetch("/api/data/status").then((r) => r.json());
     if (st.download.status !== "running") clearInterval(poll);
   }, 1500);
 });
@@ -67,7 +127,7 @@ function formConfig(form) {
 }
 
 async function startRun(kind, form) {
-  const resp = await fetch("/api/runs", {
+  const resp = await apiFetch("/api/runs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ kind, config: formConfig(form) }),
@@ -103,7 +163,7 @@ function describeRun(r) {
 }
 
 async function refreshRuns() {
-  const runs = await fetch("/api/runs").then((r) => r.json());
+  const runs = await apiFetch("/api/runs").then((r) => r.json());
   const list = $("#runs-list");
   if (!runs.length) {
     list.innerHTML = '<p class="hint">No runs yet.</p>';
@@ -121,10 +181,10 @@ async function refreshRuns() {
         : 0;
       const prog = r.status === "running" ? ` · ${pct}%` : "";
       return `<div class="runrow" data-id="${r.id}">
-        <div><b>#${r.id}</b> ${describeRun(r)}
-          <div class="meta">${new Date(r.started).toLocaleTimeString()}${r.error ? " · " + r.error : ""}</div>
+        <div><b>#${r.id}</b> ${escapeHtml(describeRun(r))}
+          <div class="meta">${escapeHtml(new Date(r.started).toLocaleTimeString())}${r.error ? " · " + escapeHtml(r.error) : ""}</div>
         </div>
-        <span class="status ${r.status}">${r.status}${prog}</span>
+        <span class="status ${["running", "done", "stopped", "error", "cancelled", "interrupted"].includes(r.status) ? r.status : ""}">${escapeHtml(r.status)}${prog}</span>
       </div>`;
     })
     .join("");
@@ -150,12 +210,12 @@ $("#close-detail").addEventListener("click", () => {
 });
 
 $("#stop-run").addEventListener("click", () => {
-  if (openRunId) fetch(`/api/runs/${openRunId}/stop`, { method: "POST" });
+  if (openRunId) apiFetch(`/api/runs/${openRunId}/stop`, { method: "POST" });
 });
 
 async function pollDetail() {
   if (openRunId === null) return;
-  const r = await fetch(`/api/runs/${openRunId}`).then((x) => x.json());
+  const r = await apiFetch(`/api/runs/${openRunId}`).then((x) => x.json());
   $("#detail-title").textContent = `Run #${r.id} — ${describeRun(r)} [${r.status}]`;
   $("#stop-run").classList.toggle("hidden", r.status !== "running");
 
@@ -191,10 +251,11 @@ function drawChart(hist) {
   const ctx = cv.getContext("2d");
   ctx.clearRect(0, 0, cv.width, cv.height);
   if (hist.length < 2) return;
-  const xs = hist.map((h) => h[0]);
-  const ys = hist.map((h) => h[1]);
-  const xmin = Math.min(...xs), xmax = Math.max(...xs);
-  const ymin = Math.min(...ys), ymax = Math.max(...ys);
+  let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+  for (const [x, y] of hist) {
+    xmin = Math.min(xmin, x); xmax = Math.max(xmax, x);
+    ymin = Math.min(ymin, y); ymax = Math.max(ymax, y);
+  }
   const pad = 44, W = cv.width, H = cv.height;
   const X = (x) => pad + ((x - xmin) / (xmax - xmin || 1)) * (W - pad - 12);
   const Y = (y) => H - 26 - ((y - ymin) / (ymax - ymin || 1)) * (H - 26 - 12);
@@ -224,14 +285,14 @@ function drawChart(hist) {
 /* ---------- result rendering ---------- */
 function scoreBoxes(items) {
   return `<div class="scores">${items
-    .map(([l, v]) => `<div class="scorebox"><div class="v">${v}</div><div class="l">${l}</div></div>`)
+    .map(([l, v]) => `<div class="scorebox"><div class="v">${escapeHtml(v)}</div><div class="l">${escapeHtml(l)}</div></div>`)
     .join("")}</div>`;
 }
 
 function renderResult(r) {
   const el = $("#detail-body");
   if (r.status === "error") {
-    el.innerHTML = `<div class="verdict">Run failed: ${r.error}</div>`;
+    el.innerHTML = `<div class="verdict">Run failed: ${escapeHtml(r.error)}</div>`;
     return;
   }
   const res = r.result;
@@ -366,8 +427,159 @@ function escapeHtml(s) {
   }[c]));
 }
 
+
+/* ---------- retained versions and experiment custody ---------- */
+const MAX_EXPERIMENT_BYTES = 128 * 1024 * 1024;
+let datasetVersionIdentity = null;
+let custodyBusy = false;
+
+function custodyMessage(value) {
+  $("#custody-message").textContent = value;
+}
+
+async function custodyAction(action) {
+  if (custodyBusy) throw new Error("Another custody operation is active.");
+  custodyBusy = true;
+  const buttons = ["#export-run", "#finalize-run", "#archive-run", "#restore-experiment", "#restore-archive", "#import-private-corpus"];
+  buttons.forEach(id => { const button = $(id); if (button) button.disabled = true; });
+  try { return await action(); }
+  catch (error) { custodyMessage(error.message); throw error; }
+  finally {
+    custodyBusy = false;
+    buttons.forEach(id => { const button = $(id); if (button) button.disabled = false; });
+  }
+}
+
+function archivePlan() {
+  const form = $("#archive-plan-form");
+  if (!form.reportValidity()) throw new Error("Complete the approved archive plan fields.");
+  const plan = formConfig(form);
+  if (!/^[0-9a-f]{64}$/.test(plan.sha256 || "") || !/^[0-9a-f]{128}$/.test(plan.sha512 || "")) {
+    throw new Error("The archive plan digests are invalid.");
+  }
+  return plan;
+}
+
+function renderDatasetVersions(datasets) {
+  const identity = JSON.stringify(datasets);
+  if (identity === datasetVersionIdentity) return;
+  datasetVersionIdentity = identity;
+  const container = $("#dataset-versions");
+  container.replaceChildren();
+  for (const [key, record] of Object.entries(datasets)) {
+    const versions = record.versions || [];
+    if (!versions.length) continue;
+    const row = document.createElement("div");
+    row.className = "grid";
+    const label = document.createElement("label");
+    label.textContent = key + " · " + (record.selected?.trust || "unselected");
+    const select = document.createElement("select");
+    for (const version of versions) {
+      const option = document.createElement("option");
+      option.value = version.version_id;
+      option.textContent = version.version_id.slice(0, 16) + " · " + version.derived.bytes.toLocaleString() + " bytes";
+      option.selected = record.selected?.version_id === version.version_id;
+      select.append(option);
+    }
+    label.append(select);
+    const use = document.createElement("button");
+    use.textContent = "Use selected version";
+    use.addEventListener("click", () => custodyAction(async () => {
+      const authoritative = $("#corpus-authenticated").checked;
+      const packet = $("#corpus-attestation").value.trim();
+      if (authoritative && !packet) throw new Error("Select the authority packet for this corpus version.");
+      const result = await apiFetch("/api/data/" + encodeURIComponent(key) + "/select", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version_id: select.value, authoritative, attestation_path: authoritative ? packet : null }),
+      }).then(response => response.json());
+      custodyMessage(key + " selected as " + result.trust + " · " + result.version_id);
+      await refreshData();
+    }));
+    row.append(label, use);
+    container.append(row);
+  }
+}
+
+$("#import-private-corpus").addEventListener("click", () => custodyAction(async () => {
+  const form = $("#private-corpus-form");
+  if (!form.reportValidity()) return;
+  const files = Array.from(form.elements.sources.files);
+  if (!files.length || files.length > 16 ||
+      files.some(file => file.size > 32 * 1024 * 1024) ||
+      files.reduce((sum, file) => sum + file.size, 0) > MAX_EXPERIMENT_BYTES) {
+    throw new Error("Select up to 16 files, at most 32 MiB each and 128 MiB in total.");
+  }
+  const body = new FormData();
+  body.set("key", form.elements.key.value);
+  body.set("already_normalized", String(form.elements.already_normalized.checked));
+  body.set("custody_plan", "{}");
+  for (const file of files) body.append("sources", file, file.name);
+  const identity = await apiFetch("/api/data/import", { method: "POST", body }).then(response => response.json());
+  form.elements.sources.value = "";
+  custodyMessage("Private version retained: " + identity.version_id + ". Select it explicitly for new runs.");
+  await refreshData();
+}));
+
+$("#export-run").addEventListener("click", () => custodyAction(async () => {
+  if (openRunId === null) return;
+  const response = await apiFetch("/api/runs/" + openRunId + "/export");
+  const bytes = await response.blob();
+  if (bytes.size > MAX_EXPERIMENT_BYTES) throw new Error("The experiment exceeds the export limit.");
+  const url = URL.createObjectURL(bytes);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "voynich-run-" + openRunId + ".zip";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  custodyMessage("Experiment export requested. This portable copy contains the retained input and result bytes.");
+}));
+
+$("#restore-experiment").addEventListener("click", () => $("#restore-experiment-file").click());
+$("#restore-experiment-file").addEventListener("change", event => custodyAction(async () => {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (file.size > MAX_EXPERIMENT_BYTES) throw new Error("The experiment exceeds the restore limit.");
+  const restored = await apiFetch("/api/runs/restore", {
+    method: "POST", headers: { "Content-Type": "application/zip" }, body: file,
+  }).then(response => response.json());
+  event.target.value = "";
+  custodyMessage("Restored run #" + restored.id + " · original status " + restored.status + " · " + restored.custody);
+  await refreshRuns();
+  openDetail(restored.id);
+}));
+
+$("#finalize-run").addEventListener("click", () => custodyAction(async () => {
+  if (openRunId === null) return;
+  const result = await apiFetch("/api/runs/" + openRunId + "/finalize", { method: "POST" }).then(response => response.json());
+  custodyMessage("Authenticated checkpoint: " + result.manifest_sha512 + ". Authentication does not establish scientific correctness.");
+  await pollDetail();
+}));
+
+$("#archive-run").addEventListener("click", () => custodyAction(async () => {
+  if (openRunId === null) return;
+  await apiFetch("/api/runs/" + openRunId + "/archive", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(archivePlan()),
+  });
+  custodyMessage("Encrypted archive retained under the selected custody plan.");
+}));
+
+$("#restore-archive").addEventListener("click", () => custodyAction(async () => {
+  const result = await apiFetch("/api/runs/restore-archive", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(archivePlan()),
+  }).then(response => response.json());
+  custodyMessage("Restored encrypted run #" + result.id + " · original status " + result.status);
+  await refreshRuns();
+  openDetail(result.id);
+}));
+
 /* ---------- boot ---------- */
-refreshData();
-refreshRuns();
-setInterval(refreshRuns, 3000);
-setInterval(refreshData, 10000);
+if (localCapability) {
+  refreshData();
+  refreshRuns();
+  setInterval(() => { if (localCapability) refreshRuns(); }, 3000);
+  setInterval(() => { if (localCapability) refreshData(); }, 10000);
+} else {
+  showApiError("Open this window from the current workbench launch.");
+}

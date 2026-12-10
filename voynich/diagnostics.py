@@ -19,6 +19,8 @@ involved — this interrogates the text itself.
 
 from __future__ import annotations
 
+from . import evidence
+
 import random
 import time
 from datetime import datetime, timezone
@@ -96,11 +98,12 @@ def shuffled_rates(
 ) -> dict:
     """Mean rates over order-shuffled copies — same vocabulary and
     frequencies, no locality."""
-    rng = random.Random(seed)
+    rng = evidence.python_rng(seed, "diagnostics.shuffled_rates")
     near = exact = 0.0
     for _ in range(n_shuffles):
         shuffled = list(words)
         rng.shuffle(shuffled)
+        evidence.record_value("diagnostics-null-input", {"words": shuffled, "window": window})
         r = self_citation_rates(shuffled, window)
         near += r["near_rate"]
         exact += r["exact_rate"]
@@ -174,6 +177,9 @@ def model_showdown(
 
     cut = len(words) // 2
     train, evalw = words[:cut], words[cut:]
+    evidence.record_value("diagnostics-heldout-split", {"cut": cut,
+        "training_words": train, "heldout_words": evalw, "window": window,
+        "rule": "first half fit; second half evaluation"})
 
     # Background lexicon: unigram with a char-ngram model for unseen mass.
     counts: dict[str, int] = {}
@@ -226,6 +232,9 @@ def model_showdown(
     # BIC penalty for the two extra parameters, in bits per word.
     bic_penalty = 2 * _math.log2(max(n_eval, 2)) / (2 * max(n_eval, 1))
 
+    evidence.record_value("diagnostics-showdown-raw", {"a_stats": a_stats, "b_stats": b_stats,
+        "rho_hat": rho_hat, "eta_hat": eta_hat, "ll_static": ll_static, "ll_copy": ll_copy,
+        "n_train": n_train, "n_eval": n_eval, "bic_penalty": bic_penalty})
     return {
         "rho": rho_hat,
         "eta": eta_hat,
@@ -249,6 +258,7 @@ def run_diagnostics(config: dict | None = None) -> dict:
         "references": ["latin", "english"],
         **(config or {}),
     }
+    evidence.record_value("diagnostics-effective-configuration", cfg)
     t0 = time.time()
     window = int(cfg["window"])
 
@@ -258,6 +268,7 @@ def run_diagnostics(config: dict | None = None) -> dict:
         section=cfg["section"],
     )
     voy_words = [w for line in lines for w in line.words]
+    evidence.record_value("diagnostics-voynich-words", voy_words)
     if len(voy_words) < 200:
         raise RuntimeError("not enough words for diagnostics under these filters")
 
@@ -322,6 +333,9 @@ def run_diagnostics(config: dict | None = None) -> dict:
         )
     )
 
+    evidence.record_value("diagnostics-raw-outcome", {"configuration": cfg,
+        "rows": rows, "showdown": showdown_rows,
+        "verdict": verdict, "showdown_verdict": showdown_verdict})
     return {
         "kind": "diagnostics",
         "meta": {

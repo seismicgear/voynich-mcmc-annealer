@@ -1,0 +1,378 @@
+{
+  "schema": "ki.voynich.corpus-catalog.v1",
+  "version": 1,
+  "normalization": {
+    "source": "voynich/corpus.py",
+    "provenance": "voynich/corpus_provenance.py",
+    "reference_encoding": "utf-8",
+    "reference_decode_errors": "replace",
+    "voynich_encoding": "utf-8",
+    "voynich_decode_errors": "strict",
+    "default_transcriber": "H"
+  },
+  "acquisition": {
+    "github_revision": "resolve-enrolled-public-ref-to-exact-commit-before-content",
+    "other_revision": "sha512-of-complete-retained-original-bytes",
+    "digests": [
+      "sha256",
+      "sha512"
+    ],
+    "max_source_bytes": 33554432,
+    "max_dataset_bytes": 134217728,
+    "max_sources": 32,
+    "redirects": false,
+    "credentials": false,
+    "proxy": false,
+    "notice_identity": "complete-original-source-dual-digest",
+    "license_assertion": "unasserted-retained-original"
+  },
+  "acceptance": {
+    "local_label": "LOCAL",
+    "authoritative_label": "AUTHORITATIVE",
+    "purpose": "corpus-checkpoint",
+    "required_signatures": [
+      "Ed25519",
+      "ML-DSA-87",
+      "SLH-DSA-SHA2-256s"
+    ],
+    "root_selection": "independent-native-current-policy",
+    "embedded_roots": false
+  },
+  "datasets": [
+    {
+      "key": "voynich",
+      "label": "Voynich interlinear transcription",
+      "format": "interlinear-tsv",
+      "script": "eva",
+      "transcriber": "H",
+      "urls": [
+        "https://raw.githubusercontent.com/chirila/Voynich-public/master/Corpora/Voynich_texts/interlinear_full_words.txt"
+      ]
+    },
+    {
+      "key": "latin",
+      "label": "Latin — De Imitatione Christi (~1420s) + De Bello Gallico",
+      "family": "Italic",
+      "format": "text",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/cltk/lat_text_latin_library/master/kempis/kempis1.txt",
+        "https://raw.githubusercontent.com/cltk/lat_text_latin_library/master/kempis/kempis2.txt",
+        "https://raw.githubusercontent.com/cltk/lat_text_latin_library/master/kempis/kempis3.txt",
+        "https://raw.githubusercontent.com/cltk/lat_text_latin_library/master/kempis/kempis4.txt",
+        "https://raw.githubusercontent.com/cltk/lat_text_latin_library/master/caesar/gall1.txt"
+      ]
+    },
+    {
+      "key": "italian",
+      "label": "Italian — Dante, Divina Commedia (c. 1320)",
+      "family": "Romance",
+      "format": "gutenberg",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://www.gutenberg.org/cache/epub/1012/pg1012.txt"
+      ]
+    },
+    {
+      "key": "french",
+      "label": "Middle French — Froissart, Chroniques (c. 1370–1400)",
+      "family": "Romance",
+      "format": "gutenberg",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://www.gutenberg.org/cache/epub/50356/pg50356.txt"
+      ]
+    },
+    {
+      "key": "spanish",
+      "label": "Spanish — Cervantes, Don Quijote (1605)",
+      "family": "Romance",
+      "format": "gutenberg",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://www.gutenberg.org/cache/epub/2000/pg2000.txt"
+      ]
+    },
+    {
+      "key": "portuguese",
+      "label": "Portuguese — Camões, Os Lusíadas (1572)",
+      "family": "Romance",
+      "format": "gutenberg",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://www.gutenberg.org/cache/epub/3333/pg3333.txt"
+      ]
+    },
+    {
+      "key": "catalan",
+      "label": "Catalan — La orfaneta de Menargues (19th c. literary)",
+      "family": "Romance",
+      "format": "gutenberg",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://www.gutenberg.org/cache/epub/75136/pg75136.txt"
+      ]
+    },
+    {
+      "key": "english",
+      "label": "English — King James Bible (1611)",
+      "family": "Germanic",
+      "format": "gutenberg",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://www.gutenberg.org/cache/epub/10/pg10.txt"
+      ]
+    },
+    {
+      "key": "german",
+      "label": "German — Luther Bible tradition (16th c. base)",
+      "family": "Germanic",
+      "format": "bible_xml",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/christos-c/bible-corpus/master/bibles/German.xml"
+      ]
+    },
+    {
+      "key": "dutch",
+      "label": "Dutch — Bible (modern translation)",
+      "family": "Germanic",
+      "format": "bible_xml",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/christos-c/bible-corpus/master/bibles/Dutch.xml"
+      ]
+    },
+    {
+      "key": "czech",
+      "label": "Czech — Bible kralická (1613)",
+      "family": "Slavic",
+      "format": "bible_xml",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/christos-c/bible-corpus/master/bibles/Czech.xml"
+      ]
+    },
+    {
+      "key": "polish",
+      "label": "Polish — Mickiewicz, Pan Tadeusz (1834)",
+      "family": "Slavic",
+      "format": "gutenberg",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://www.gutenberg.org/cache/epub/31536/pg31536.txt"
+      ]
+    },
+    {
+      "key": "russian",
+      "label": "Russian — Synodal Bible (1876)",
+      "family": "Slavic",
+      "format": "bible_xml",
+      "script": "cyrillic",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/christos-c/bible-corpus/master/bibles/Russian.xml"
+      ]
+    },
+    {
+      "key": "greek",
+      "label": "Greek — Koine New Testament (Byzantine standard)",
+      "family": "Hellenic",
+      "format": "morphgnt",
+      "script": "greek",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/morphgnt/sblgnt/master/61-Mt-morphgnt.txt",
+        "https://raw.githubusercontent.com/morphgnt/sblgnt/master/62-Mk-morphgnt.txt",
+        "https://raw.githubusercontent.com/morphgnt/sblgnt/master/63-Lk-morphgnt.txt",
+        "https://raw.githubusercontent.com/morphgnt/sblgnt/master/64-Jn-morphgnt.txt",
+        "https://raw.githubusercontent.com/morphgnt/sblgnt/master/65-Ac-morphgnt.txt",
+        "https://raw.githubusercontent.com/morphgnt/sblgnt/master/66-Ro-morphgnt.txt",
+        "https://raw.githubusercontent.com/morphgnt/sblgnt/master/67-1Co-morphgnt.txt",
+        "https://raw.githubusercontent.com/morphgnt/sblgnt/master/79-Heb-morphgnt.txt",
+        "https://raw.githubusercontent.com/morphgnt/sblgnt/master/87-Re-morphgnt.txt"
+      ]
+    },
+    {
+      "key": "hungarian",
+      "label": "Hungarian — Jókai, Az arany ember (1872)",
+      "family": "Uralic",
+      "format": "gutenberg",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://www.gutenberg.org/cache/epub/56591/pg56591.txt",
+        "https://www.gutenberg.org/cache/epub/56592/pg56592.txt"
+      ]
+    },
+    {
+      "key": "finnish",
+      "label": "Finnish — Kalevala (1849, archaic oral tradition)",
+      "family": "Uralic",
+      "format": "gutenberg",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://www.gutenberg.org/cache/epub/7000/pg7000.txt"
+      ]
+    },
+    {
+      "key": "welsh",
+      "label": "Welsh — O.M. Edwards & contemporaries (19th c. literary)",
+      "family": "Celtic",
+      "format": "gutenberg",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://www.gutenberg.org/cache/epub/3680/pg3680.txt",
+        "https://www.gutenberg.org/cache/epub/57981/pg57981.txt",
+        "https://www.gutenberg.org/cache/epub/67424/pg67424.txt"
+      ]
+    },
+    {
+      "key": "irish",
+      "label": "Irish — Ua Laoghaire, Niamh (Munster Irish, 1907)",
+      "family": "Celtic",
+      "format": "gutenberg",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://www.gutenberg.org/cache/epub/50913/pg50913.txt"
+      ]
+    },
+    {
+      "key": "icelandic",
+      "label": "Icelandic — 19th c. translations (closest to Old Norse)",
+      "family": "Germanic",
+      "format": "gutenberg",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://www.gutenberg.org/cache/epub/17025/pg17025.txt",
+        "https://www.gutenberg.org/cache/epub/16846/pg16846.txt"
+      ]
+    },
+    {
+      "key": "albanian",
+      "label": "Albanian — Bible (Adriatic / Venetian Albania)",
+      "family": "Albanian",
+      "format": "bible_xml",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/christos-c/bible-corpus/master/bibles/Albanian.xml"
+      ]
+    },
+    {
+      "key": "turkish",
+      "label": "Turkish — Bible (Ottoman-era contact language)",
+      "family": "Turkic",
+      "format": "bible_xml",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/christos-c/bible-corpus/master/bibles/Turkish.xml"
+      ]
+    },
+    {
+      "key": "persian",
+      "label": "Persian — Bible (Silk Road lingua franca)",
+      "family": "Iranian",
+      "format": "bible_xml",
+      "script": "arabic",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/christos-c/bible-corpus/master/bibles/Farsi.xml"
+      ]
+    },
+    {
+      "key": "arabic",
+      "label": "Arabic — Bible (Mediterranean trade lingua franca)",
+      "family": "Semitic",
+      "format": "bible_xml",
+      "script": "arabic",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/christos-c/bible-corpus/master/bibles/Arabic.xml"
+      ]
+    },
+    {
+      "key": "hebrew",
+      "label": "Hebrew — Bible (Hauer & Kondrak's top candidate)",
+      "family": "Semitic",
+      "format": "bible_xml",
+      "script": "hebrew",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/christos-c/bible-corpus/master/bibles/Hebrew.xml"
+      ]
+    },
+    {
+      "key": "amharic",
+      "label": "Amharic — Bible (Ethiopia; embassy to Rome 1441)",
+      "family": "Semitic",
+      "format": "bible_xml",
+      "script": "ethiopic",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/christos-c/bible-corpus/master/bibles/Amharic.xml"
+      ]
+    },
+    {
+      "key": "somali",
+      "label": "Somali — Bible (Mogadishu / Indian Ocean trade)",
+      "family": "Cushitic",
+      "format": "bible_xml",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/christos-c/bible-corpus/master/bibles/Somali.xml"
+      ]
+    },
+    {
+      "key": "hindi",
+      "label": "Hindi — Bible (Indo-Aryan; Indian Ocean trade)",
+      "family": "Indo-Aryan",
+      "format": "bible_xml",
+      "script": "devanagari",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/christos-c/bible-corpus/master/bibles/Hindi.xml"
+      ]
+    },
+    {
+      "key": "chinese",
+      "label": "Chinese — Bible as toneless pinyin syllables (Stolfi's comparison)",
+      "family": "Sinitic",
+      "format": "bible_xml",
+      "script": "chinese",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/christos-c/bible-corpus/master/bibles/Chinese.xml"
+      ]
+    },
+    {
+      "key": "basque",
+      "label": "Basque — Leizarraga New Testament (1571)",
+      "family": "Isolate",
+      "format": "bible_xml",
+      "script": "latin",
+      "transcriber": null,
+      "urls": [
+        "https://raw.githubusercontent.com/christos-c/bible-corpus/master/bibles/Basque-NT.xml"
+      ]
+    }
+  ],
+  "accepted_versions": []
+}

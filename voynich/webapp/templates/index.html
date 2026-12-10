@@ -179,7 +179,36 @@
     <div class="card">
       <h2>Datasets</h2>
       <ul id="data-list" class="datalist"></ul>
-      <button id="download-data" class="primary">Download / refresh all datasets</button>
+      <button id="download-data" class="primary">Acquire current dataset versions</button>
+      <p class="hint">Acquisition retains each version. Existing experiments keep their original input bytes.</p>
+      <div id="dataset-versions"></div>
+      <label class="check"><span>Use an authenticated corpus version</span>
+        <input id="corpus-authenticated" type="checkbox">
+      </label>
+      <label>Authority packet path <input id="corpus-attestation" type="text" autocomplete="off"></label>
+      <details>
+        <summary>Import private corpus files</summary>
+        <form id="private-corpus-form" class="grid">
+          <label>Corpus role
+            <select name="key">
+              <option value="voynich">Voynich transcription</option>
+              {% for group in catalog %}
+              <optgroup label="{{ group.family }}">
+                {% for item in group['items'] %}
+                <option value="{{ item.key }}">{{ item.label }}</option>
+                {% endfor %}
+              </optgroup>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Source files <input name="sources" type="file" multiple required></label>
+          <label class="check"><span>Reference text is already normalized</span>
+            <input name="already_normalized" type="checkbox">
+          </label>
+        </form>
+        <button id="import-private-corpus">Encrypt and retain private version</button>
+        <p class="hint">Private versions use owner-local encrypted custody. Select a retained version explicitly before using it in a new experiment.</p>
+      </details>
       <p class="hint">Voynich text: word-level interlinear transcription (Takahashi line),
       via the chirila/Voynich-public corpus. References: De Imitatione Christi + De Bello Gallico
       (Latin), La Divina Commedia (Italian), King James Bible (English).</p>
@@ -215,6 +244,19 @@
   <!-- ============ RUNS ============ -->
   <section class="card" id="runs-card">
     <h2>Runs</h2>
+    <button id="restore-experiment">Restore experiment</button>
+    <input id="restore-experiment-file" type="file" accept=".zip,application/zip" hidden>
+    <p id="custody-message" class="hint" role="status"></p>
+    <details>
+      <summary>Encrypted archive custody</summary>
+      <form id="archive-plan-form" class="grid">
+        <label>Approved plan path <input name="plan_path" type="text" autocomplete="off" required></label>
+        <label>Plan SHA-256 <input name="sha256" type="text" pattern="[0-9a-f]{64}" autocomplete="off" required></label>
+        <label>Plan SHA-512 <input name="sha512" type="text" pattern="[0-9a-f]{128}" autocomplete="off" required></label>
+      </form>
+      <button id="restore-archive">Restore encrypted archive</button>
+      <p class="hint">Archive recovery preserves the original run status and inputs. It does not start a new calculation.</p>
+    </details>
     <div id="runs-list" class="runslist"><p class="hint">No runs yet.</p></div>
   </section>
 
@@ -222,6 +264,9 @@
     <div class="detail-header">
       <h2 id="detail-title">Run</h2>
       <div>
+        <button id="export-run">Export experiment</button>
+        <button id="finalize-run">Authenticate checkpoint</button>
+        <button id="archive-run">Encrypt archive</button>
         <button id="stop-run" class="danger hidden">Stop</button>
         <button id="close-detail">Close</button>
       </div>

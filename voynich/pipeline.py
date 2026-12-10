@@ -24,6 +24,8 @@ ranks the results — the direct answer to "which language fits best?".
 
 from __future__ import annotations
 
+from . import evidence
+
 import json
 import pathlib
 import time
@@ -114,6 +116,7 @@ def solve_voynich(
     should_stop: Callable[[], bool] | None = None,
 ) -> dict:
     cfg = {**DEFAULT_CONFIG, **(config or {})}
+    evidence.record_value("solve-effective-configuration", cfg)
     if cfg["hypothesis"] not in HYPOTHESES:
         raise ValueError(f"unknown hypothesis: {cfg['hypothesis']}")
     t0 = time.time()
@@ -128,9 +131,15 @@ def solve_voynich(
         raise RuntimeError(
             f"Only {len(lines)} lines matched the filters — not enough to solve on."
         )
+    evidence.record_value("selected-voynich-lines", [
+        {"folio": line.folio, "line_number": line.line_number, "words": list(line.words)}
+        for line in lines])
     ref_text = corpus_mod.load_reference(cfg["reference"])
     if cfg.get("abjad"):
         ref_text = strip_vowels(ref_text)
+
+    evidence.record_bytes("reference-model-input", ref_text.encode("utf-8"),
+                          {"reference": cfg["reference"], "abjad": bool(cfg.get("abjad"))})
 
     # 2. Tokenize
     all_words = [w for line in lines for w in line.words]
@@ -153,7 +162,7 @@ def solve_voynich(
         # lengths, line structure and the token multiset.  Any "signal" a
         # hypothesis also finds here is objective-gaming, not Voynichese.
         flat = [t for line in tokenized for w in line for t in w]
-        perm = np.random.default_rng(cfg["seed"]).permutation(len(flat))
+        perm = evidence.numpy_rng(cfg["seed"], "pipeline.solve_voynich.rng-1").permutation(len(flat))
         flat = [flat[i] for i in perm]
         it = iter(flat)
         tokenized = [[[next(it) for _ in w] for w in line] for line in tokenized]
@@ -161,6 +170,15 @@ def solve_voynich(
     # 3. Split lines: train on even, validate on odd
     train_lines = tokenized[0::2]
     test_lines = tokenized[1::2]
+    evidence.record_value("solve-heldout-split", {
+        "training_line_indices": list(range(0, len(lines), 2)),
+        "heldout_line_indices": list(range(1, len(lines), 2)),
+        "training_tokens": train_lines, "heldout_tokens": test_lines,
+        "vocabulary": vocab, "tokenizer_training_scope": "all selected lines; existing BPE behavior",
+        "reference_training_scope": "complete normalized reference; self-score tail is an anchor",
+        "search_scope": "even lines only", "evaluation_scope": "odd lines only",
+        "reverse": reverse, "control": bool(cfg.get("control"))})
+    evidence.retain_struct("tokenizer-model", tok)
 
     hypothesis = cfg["hypothesis"]
     n_states = 3 if hypothesis == "positional" else 1
@@ -234,7 +252,7 @@ def solve_voynich(
 
         train_score = result.best_score
         test_score = test_scorer.score_key(best_key)
-        rng = np.random.default_rng(cfg["seed"])
+        rng = evidence.numpy_rng(cfg["seed"], "pipeline.solve_voynich.rng-2")
         rand_scores = [
             test_scorer.score_key(
                 rng.integers(0, 26, size=n_tok, dtype=np.int64)
@@ -301,7 +319,7 @@ def solve_voynich(
         codebook = scorer.codebook()
         train_score = result.best_score
         test_score = scorer.score_key(best_key, codebook, test_types)
-        rng = np.random.default_rng(cfg["seed"])
+        rng = evidence.numpy_rng(cfg["seed"], "pipeline.solve_voynich.rng-3")
         rand_scores = [
             scorer.score_key(
                 rng.integers(0, 26, size=len(vocab), dtype=np.int64),
@@ -376,7 +394,7 @@ def solve_voynich(
         # across hypotheses (the per-token objective is search-internal).
         test_score = test_scorer.per_char(result.best_key)
         train_score = train_scorer.per_char(result.best_key)
-        rng = np.random.default_rng(cfg["seed"])
+        rng = evidence.numpy_rng(cfg["seed"], "pipeline.solve_voynich.rng-4")
         from .cipher import random_expansion_key
 
         rand_scores = [
@@ -506,6 +524,10 @@ def solve_voynich(
         "decoded_text_head": decoded_text[:2000],
         "stopped_early": result.stopped_early,
     }
+    evidence.record_value("solve-raw-outcome", {
+        "report": report, "random_anchor_scores": rand_scores,
+        "decoded_text": decoded_text, "best_key": result.best_key,
+        "stopped_early": result.stopped_early})
     return report
 
 
@@ -565,6 +587,7 @@ def sweep_references(
     of them actually fit?'."""
     cfg = {**DEFAULT_CONFIG, **(config or {})}
     refs = references or list(corpus_mod.REFERENCE_SOURCES)
+    evidence.record_value("sweep-scope", {"configuration": cfg, "references": refs})
     for r in refs:
         if r not in corpus_mod.REFERENCE_SOURCES:
             raise ValueError(f"unknown reference: {r}")
@@ -581,6 +604,7 @@ def sweep_references(
 
         run_cfg = {**cfg, "reference": ref}
         report = solve_voynich(run_cfg, progress=sub_progress, should_stop=should_stop)
+        evidence.record_value("sweep-reference-outcome", {"index": i, "reference": ref, "report": report})
         s = report["scores"]
         rows.append(
             {
@@ -598,6 +622,10 @@ def sweep_references(
             }
         )
 
+    evidence.record_value("sweep-completion", {"requested": refs,
+        "completed": [row["reference"] for row in rows],
+        "unrun": refs[len(rows):],
+        "stopped": len(rows) < len(refs) or bool(rows and report.get("stopped_early"))})
     rows.sort(key=lambda r: r["gap_closed"], reverse=True)
     return {
         "meta": {

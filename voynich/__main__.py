@@ -31,6 +31,63 @@ def _progress_printer(every: int = 5000):
     return cb
 
 
+
+def _retained_run(kind, config, *, progress=None):
+    from .webapp.runs import RunManager
+    manager = RunManager()
+    try:
+        return manager.run_sync(kind, config, progress=progress)
+    finally:
+        manager.shutdown()
+
+
+def cmd_local_key_backup(args):
+    from pathlib import Path
+    from .evidence_crypto import LocalCustody
+    print(json.dumps(LocalCustody().backup(Path(args.destination)), sort_keys=True))
+    return 0
+
+
+def cmd_local_key_recover(args):
+    from pathlib import Path
+    from .evidence_crypto import LocalCustody
+    print(json.dumps(LocalCustody().recover(Path(args.source)), sort_keys=True))
+    return 0
+
+
+def cmd_evidence(args):
+    from pathlib import Path
+    from . import evidence, evidence_io as storage
+    from .webapp.runs import RunManager
+    manager = RunManager()
+    try:
+        if args.command == "runs":
+            result = manager.list_runs()
+        elif args.command == "export-run":
+            destination = storage.absolute(Path(args.destination))
+            evidence.LocalCustody().check_separate([destination, destination.parent])
+            data = manager.export_run(args.id)
+            with storage.Directory(destination.parent, create=True, private=True) as directory:
+                directory.write_new(destination.name, data)
+            result = {"id": args.id, "path": str(destination), **evidence.digests(data),
+                      "plaintext_export": True}
+        elif args.command == "restore-run":
+            source = storage.absolute(Path(args.source))
+            evidence.LocalCustody().check_separate([source])
+            result = manager.restore_run(storage.read_regular(source, evidence.MAX_EXPERIMENT_BYTES))
+        elif args.command == "finalize-run":
+            result = manager.finalize_run(args.id)
+        elif args.command == "migrate-legacy-run":
+            result = manager.migrate_legacy_run(args.id, migration_only=args.migration_only)
+        else:
+            selection = {"plan_path": args.plan_path, "sha256": args.sha256, "sha512": args.sha512}
+            result = (manager.archive_run(args.id, selection) if args.command == "archive-run"
+                      else manager.restore_archive(selection))
+        print(json.dumps(result, ensure_ascii=True, sort_keys=True, allow_nan=False))
+        return 0
+    finally:
+        manager.shutdown()
+
 def cmd_setup(args) -> int:
     from . import corpus
 
@@ -48,8 +105,6 @@ def cmd_gui(args) -> int:
 
 
 def cmd_solve(args) -> int:
-    from .pipeline import save_report, solve_voynich
-
     config = {
         "currier_language": args.language,
         "section": args.section,
@@ -67,8 +122,7 @@ def cmd_solve(args) -> int:
         "seed": args.seed,
     }
     print(f"Solving: {config}")
-    report = solve_voynich(config, progress=_progress_printer())
-    path = save_report(report)
+    report, path = _retained_run("solve", config, progress=_progress_printer())
 
     s = report["scores"]
     print("\n=== Result ===")
@@ -94,8 +148,6 @@ def cmd_solve(args) -> int:
 
 
 def cmd_sweep(args) -> int:
-    from .pipeline import save_report, sweep_references
-
     config = {
         "currier_language": args.language,
         "section": args.section,
@@ -116,8 +168,7 @@ def cmd_sweep(args) -> int:
                   f"restart {p['restart'] + 1}/{p['restarts']} done "
                   f"(best {p['best_score']:.4f})")
 
-    report = sweep_references(config, references=refs, progress=lang_progress)
-    path = save_report(report)
+    report, path = _retained_run("sweep", {**config, "references": refs}, progress=lang_progress)
 
     print(f"\n=== Ranked results ===")
     print(f"{'#':>2} {'gap':>7} {'match':>7} {'held-out':>9} {'floor':>8} {'ceiling':>8}  reference")
@@ -132,10 +183,7 @@ def cmd_sweep(args) -> int:
 
 
 def cmd_diagnostics(args) -> int:
-    from .diagnostics import run_diagnostics
-    from .pipeline import save_report
-
-    report = run_diagnostics(
+    report, path = _retained_run("diagnostics",
         {
             "currier_language": args.language,
             "section": args.section,
@@ -143,7 +191,6 @@ def cmd_diagnostics(args) -> int:
             "seed": args.seed if args.seed is not None else 0,
         }
     )
-    path = save_report(report)
     print(f"\n{'corpus':38s} {'words':>7s} {'near<=1':>8s} {'exact':>7s} "
           f"{'shuffled':>9s} {'excess':>7s}")
     for row in report["rows"]:
@@ -164,22 +211,13 @@ def cmd_diagnostics(args) -> int:
 
 
 def cmd_benchmark(args) -> int:
-    from . import corpus
-    from .synthetic import run_benchmark
-
-    text = corpus.load_reference(args.reference)
     print(f"Benchmark: {args.reference}, {args.mode}, {args.cipher_chars} chars, "
           f"{args.iterations} iters x {args.restarts} restarts")
-    rep = run_benchmark(
-        text,
-        order=args.order,
-        cipher_chars=args.cipher_chars,
-        iterations=args.iterations,
-        restarts=args.restarts,
-        seed=args.seed,
-        mode=args.mode,
-        progress=_progress_printer(),
-    )
+    rep, path = _retained_run("benchmark", {
+        "reference": args.reference, "order": args.order, "cipher_chars": args.cipher_chars,
+        "iterations": args.iterations, "restarts": args.restarts,
+        "seed": args.seed, "mode": args.mode,
+    }, progress=_progress_printer())
     print(f"\nletters recovered : {rep['accuracy'] * 100:.1f}%")
     print(f"solver score      : {rep['best_score']:.4f} bits/char")
     print(f"true-key score    : {rep['true_key_score']:.4f}")
@@ -200,6 +238,7 @@ def cmd_benchmark(args) -> int:
     ok = rep["accuracy"] >= floor
     print(f"\n{'PASS' if ok else 'FAIL'}: accuracy {rep['accuracy']:.3f} "
           f"vs {args.mode} floor {floor:.2f}")
+    print(f"\nRetained experiment: {path}")
     return 0 if ok else 1
 
 
@@ -278,6 +317,44 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--restarts", type=int, default=2)
     p.add_argument("--seed", type=int, default=None)
     p.set_defaults(fn=cmd_benchmark)
+
+    p = sub.add_parser("local-key-backup", help="write the original local custody key to a separate protected owner destination")
+    p.add_argument("destination")
+    p.set_defaults(fn=cmd_local_key_backup)
+
+    p = sub.add_parser("local-key-recover", help="recover the original local custody key without replacing another key")
+    p.add_argument("source")
+    p.set_defaults(fn=cmd_local_key_recover)
+
+    p = sub.add_parser("runs", help="list retained local research runs")
+    p.set_defaults(fn=cmd_evidence)
+
+    p = sub.add_parser("export-run", help="explicitly export exact plaintext experiment bytes")
+    p.add_argument("id", type=int)
+    p.add_argument("destination")
+    p.set_defaults(fn=cmd_evidence)
+
+    p = sub.add_parser("restore-run", help="restore exact retained research without executing it")
+    p.add_argument("source")
+    p.set_defaults(fn=cmd_evidence)
+
+    p = sub.add_parser("finalize-run", help="request independently approved triple-authenticated research custody")
+    p.add_argument("id", type=int)
+    p.set_defaults(fn=cmd_evidence)
+
+    p = sub.add_parser("migrate-legacy-run", help="explicitly preserve original plaintext history in encrypted local custody")
+    p.add_argument("id", type=int)
+    p.add_argument("--migration-only", action="store_true", required=True)
+    p.set_defaults(fn=cmd_evidence)
+
+    for command in ("archive-run", "restore-archive"):
+        p = sub.add_parser(command, help="use the independently pinned hybrid archive custody plan")
+        if command == "archive-run":
+            p.add_argument("id", type=int)
+        p.add_argument("--plan-path", required=True)
+        p.add_argument("--sha256", required=True)
+        p.add_argument("--sha512", required=True)
+        p.set_defaults(fn=cmd_evidence)
 
     args = parser.parse_args(argv)
     print(

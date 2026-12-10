@@ -17,6 +17,8 @@ independent random starts (restarts), keeping the global best.
 
 from __future__ import annotations
 
+from . import evidence
+
 import math
 import time
 from dataclasses import dataclass, field
@@ -37,6 +39,9 @@ class AnnealResult:
     restarts_done: int = 0
     stopped_early: bool = False
     elapsed_sec: float = 0.0
+
+    def __post_init__(self):
+        evidence.anneal_result(self)
 
 
 def anneal(
@@ -65,7 +70,8 @@ def anneal(
     `locked_letters` (length n_tokens, -1 = free) pins tokens to fixed
     letters across every state and restart — the crib-locking mechanism.
     """
-    rng = np.random.default_rng(seed)
+    rng = evidence.numpy_rng(seed, "annealer.anneal.rng-1")
+    evidence.search_snapshot("annealer.anneal.start", locals())
     t0 = time.time()
 
     global_best_key: np.ndarray | None = None
@@ -136,6 +142,7 @@ def anneal(
 
             if (it + 1) % progress_every == 0 or it == iterations - 1:
                 history.append((restart * iterations + it + 1, best_score))
+                evidence.search_snapshot("annealer.anneal.checkpoint", locals())
                 if progress is not None:
                     progress(
                         {
@@ -202,7 +209,8 @@ def anneal_expansion(
     """
     from .cipher import NO_CHAR, random_expansion_key
 
-    rng = np.random.default_rng(seed)
+    rng = evidence.numpy_rng(seed, "annealer.anneal_expansion.rng-1")
+    evidence.search_snapshot("annealer.anneal_expansion.start", locals())
     t0 = time.time()
 
     global_best_key: np.ndarray | None = None
@@ -289,6 +297,7 @@ def anneal_expansion(
 
             if (it + 1) % progress_every == 0 or it == iterations - 1:
                 history.append((restart * iterations + it + 1, best_score))
+                evidence.search_snapshot("annealer.anneal_expansion.checkpoint", locals())
                 if progress is not None:
                     progress(
                         {
@@ -362,7 +371,8 @@ def anneal_anagram(
     letter per token, no space entry) scored at the WORD level by an
     incremental AnagramScorer.  Supports crib locking via
     `locked_letters` (length n_tokens, -1 = free)."""
-    rng = np.random.default_rng(seed)
+    rng = evidence.numpy_rng(seed, "annealer.anneal_anagram.rng-1")
+    evidence.search_snapshot("annealer.anneal_anagram.start", locals())
     t0 = time.time()
 
     global_best_key: np.ndarray | None = None
@@ -437,6 +447,7 @@ def anneal_anagram(
 
             if (it + 1) % progress_every == 0 or it == iterations - 1:
                 history.append((restart * iterations + it + 1, best_score))
+                evidence.search_snapshot("annealer.anneal_anagram.checkpoint", locals())
                 if progress is not None:
                     progress(
                         {
@@ -498,7 +509,8 @@ def anneal_nomenclator(
     Returns the best key; the matching codebook is left in the scorer
     (read it with scorer.codebook() after the call — it is restored to
     the best state before returning)."""
-    rng = np.random.default_rng(seed)
+    rng = evidence.numpy_rng(seed, "annealer.anneal_nomenclator.rng-1")
+    evidence.search_snapshot("annealer.anneal_nomenclator.start", locals())
     t0 = time.time()
 
     global_best_key: np.ndarray | None = None
@@ -578,6 +590,7 @@ def anneal_nomenclator(
 
             if (it + 1) % progress_every == 0 or it == iterations - 1:
                 history.append((restart * iterations + it + 1, best_score))
+                evidence.search_snapshot("annealer.anneal_nomenclator.checkpoint", locals())
                 if progress is not None:
                     progress(
                         {
@@ -749,7 +762,7 @@ def random_expansion_scores(
     keys, so floors are comparable across hypotheses)."""
     from .cipher import random_expansion_key
 
-    rng = np.random.default_rng(seed)
+    rng = evidence.numpy_rng(seed, "annealer.random_expansion_scores.rng-1")
     return [
         scorer.score(random_expansion_key(n_tokens, rng))
         for _ in range(n_samples)
@@ -765,7 +778,7 @@ def random_key_scores(
     seed: int | None = None,
 ) -> list[float]:
     """Scores of random keys — the chance floor a real solution must beat."""
-    rng = np.random.default_rng(seed)
+    rng = evidence.numpy_rng(seed, "annealer.random_key_scores.rng-1")
     return [
         view.score(random_key(n_states, n_tokens, rng), logp)
         for _ in range(n_samples)

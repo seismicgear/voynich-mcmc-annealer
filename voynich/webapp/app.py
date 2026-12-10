@@ -4,20 +4,88 @@ app.py — Flask routes for the workbench GUI.
 
 from __future__ import annotations
 
+import functools
+import json
+import pathlib
 import threading
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request
 
 from .. import corpus
 from ..pipeline import DEFAULT_CONFIG
 from .runs import RunManager
+from .local import LocalBoundary, MAX_EXPERIMENT_BYTES
 
 
-def create_app() -> Flask:
+def create_app(*, host: str = "127.0.0.1", port: int | None = 5000,
+               capability: str | None = None, backend_lease=None) -> Flask:
     app = Flask(__name__)
+    boundary = LocalBoundary(host, port, capability)
+    boundary.install(app)
+    if backend_lease is not None:
+        @app.before_request
+        def require_current_backend():
+            try:
+                backend_lease.check_current()
+            except Exception:
+                boundary.close()
+                return jsonify(error="the backend release is no longer authorized"), 503
     manager = RunManager()
+    app.extensions["voynich.run_manager"] = manager
     download_state = {"status": "idle", "error": None}
     download_lock = threading.Lock()
+    transfer_gate = threading.BoundedSemaphore(1)
+
+    def _object_body():
+        def pairs(items):
+            value = {}
+            for key, item in items:
+                if key in value:
+                    raise ValueError("duplicate JSON field")
+                value[key] = item
+            return value
+        def invalid_constant(_value):
+            raise ValueError("non-finite JSON number")
+        value = json.loads(request.get_data(), object_pairs_hook=pairs,
+                           parse_constant=invalid_constant)
+        if not isinstance(value, dict):
+            raise ValueError("request must be a JSON object")
+        return value
+
+    def one_transfer(function):
+        @functools.wraps(function)
+        def wrapped(*args, **kwargs):
+            if not transfer_gate.acquire(blocking=False):
+                return jsonify(error="an experiment or corpus transfer is already active"), 429
+            held = True
+            try:
+                result = function(*args, **kwargs)
+                if isinstance(result, Response) and result.mimetype == "application/zip":
+                    result.call_on_close(transfer_gate.release)
+                    held = False
+                return result
+            finally:
+                if held:
+                    transfer_gate.release()
+        return wrapped
+
+    @app.errorhandler(ValueError)
+    @app.errorhandler(TypeError)
+    def invalid_request(error):
+        return jsonify(error=str(error)), 400
+
+    @app.errorhandler(KeyError)
+    @app.errorhandler(FileNotFoundError)
+    def missing_record(_error):
+        return jsonify(error="the selected local record is unavailable"), 404
+
+    @app.errorhandler(PermissionError)
+    def denied_operation(_error):
+        return jsonify(error="current custody does not authorize this operation"), 403
+
+    @app.errorhandler(RuntimeError)
+    def unavailable_operation(error):
+        return jsonify(error=str(error)), 409
 
     @app.get("/")
     def index():
@@ -34,7 +102,8 @@ def create_app() -> Flask:
     @app.get("/api/data/status")
     def data_status():
         status = corpus.data_status()
-        status["download"] = download_state
+        with download_lock:
+            status["download"] = dict(download_state)
         return jsonify(status)
 
     @app.post("/api/data/download")
@@ -47,14 +116,64 @@ def create_app() -> Flask:
 
         def work():
             try:
-                corpus.ensure_all()
-                download_state["status"] = "done"
+                result = corpus.ensure_all(force=True)
+                with download_lock:
+                    errors = result.get("errors", {})
+                    download_state["status"] = "error" if errors else "done"
+                    download_state["error"] = "; ".join(f"{key}: {value}" for key, value in errors.items()) or None
             except Exception as exc:
-                download_state["status"] = "error"
-                download_state["error"] = str(exc)
+                with download_lock:
+                    download_state["status"] = "error"
+                    download_state["error"] = str(exc)
 
         threading.Thread(target=work, daemon=True).start()
         return jsonify({"ok": True})
+
+    @app.post("/api/data/<key>/select")
+    @one_transfer
+    def select_dataset(key: str):
+        body = _object_body()
+        if set(body) - {"version_id", "authoritative", "attestation_path"}:
+            raise ValueError("unknown corpus selection field")
+        version = body.get("version_id")
+        authoritative = body.get("authoritative", False)
+        packet = body.get("attestation_path")
+        if not isinstance(version, str) or not isinstance(authoritative, bool):
+            raise ValueError("invalid corpus version selection")
+        if packet is not None and not isinstance(packet, str):
+            raise ValueError("authority packet path must be text")
+        return jsonify(corpus.select_dataset_version(
+            key, version, authoritative=authoritative,
+            attestation_path=pathlib.Path(packet) if packet else None,
+        ))
+
+    @app.post("/api/data/import")
+    @one_transfer
+    def import_dataset():
+        if request.mimetype != "multipart/form-data":
+            return jsonify(error="private corpus import requires a multipart upload"), 415
+        key = request.form.get("key", "")
+        plan = json.loads(request.form.get("custody_plan", "{}"))
+        if not isinstance(plan, dict):
+            raise ValueError("private corpus custody plan must be an object")
+        uploads = request.files.getlist("sources")
+        if not 1 <= len(uploads) <= 16:
+            raise ValueError("select between 1 and 16 source files")
+        sources = []
+        total = 0
+        for upload in uploads:
+            data = upload.stream.read(32 * 1024 * 1024 + 1)
+            total += len(data)
+            if len(data) > 32 * 1024 * 1024 or total > MAX_EXPERIMENT_BYTES:
+                raise ValueError("private corpus source exceeds the byte limit")
+            name = (upload.filename or "source").replace("\\", "/").rsplit("/", 1)[-1]
+            sources.append((name, data))
+        identity = corpus.import_dataset_bytes(
+            key, sources, select=False,
+            already_normalized=request.form.get("already_normalized") == "true",
+            custody_plan=plan,
+        )
+        return jsonify(identity), 201
 
     # ---- runs -----------------------------------------------------------
 
@@ -64,7 +183,9 @@ def create_app() -> Flask:
 
     @app.post("/api/runs")
     def start_run():
-        body = request.get_json(force=True) or {}
+        body = _object_body()
+        if not isinstance(body, dict):
+            return jsonify(error="run request must be a JSON object"), 400
         kind = body.get("kind", "solve")
         config = body.get("config", {})
         try:
@@ -101,6 +222,40 @@ def create_app() -> Flask:
     def stop_run(run_id: int):
         return jsonify({"ok": manager.stop(run_id)})
 
+    @app.get("/api/runs/<int:run_id>/export")
+    @one_transfer
+    def export_run(run_id: int):
+        data = manager.export_run(run_id)
+        if len(data) > MAX_EXPERIMENT_BYTES:
+            raise ValueError("experiment export exceeds the byte limit")
+        response = Response(data, mimetype="application/zip")
+        response.headers["Content-Disposition"] = f'attachment; filename="voynich-run-{run_id}.zip"'
+        return response
+
+    @app.post("/api/runs/restore")
+    @one_transfer
+    def restore_run():
+        if request.mimetype not in ("application/zip", "application/octet-stream"):
+            return jsonify(error="restore requires original experiment archive bytes"), 415
+        return jsonify(manager.restore_run(request.get_data(cache=False))), 201
+
+    @app.post("/api/runs/<int:run_id>/finalize")
+    @one_transfer
+    def finalize_run(run_id: int):
+        if request.content_length:
+            raise ValueError("finalization does not accept caller-selected authority")
+        return jsonify(manager.finalize_run(run_id))
+
+    @app.post("/api/runs/<int:run_id>/archive")
+    @one_transfer
+    def archive_run(run_id: int):
+        return jsonify(manager.archive_run(run_id, _object_body()))
+
+    @app.post("/api/runs/restore-archive")
+    @one_transfer
+    def restore_archive():
+        return jsonify(manager.restore_archive(_object_body())), 201
+
     return app
 
 
@@ -127,6 +282,10 @@ def _clean_config(kind: str, raw: dict) -> dict:
     """Validate and coerce user-supplied run config."""
     from ..pipeline import HYPOTHESES, LOCKABLE_HYPOTHESES
 
+    if kind not in ("solve", "sweep", "benchmark", "diagnostics"):
+        raise ValueError("unknown run kind")
+    if not isinstance(raw, dict):
+        raise TypeError("run config must be an object")
     cfg: dict = {}
     seed = raw.get("seed")
     cfg["seed"] = int(seed) if seed not in (None, "") else None
@@ -208,4 +367,7 @@ def _clean_config(kind: str, raw: dict) -> dict:
 
 
 def main(host: str = "127.0.0.1", port: int = 5000, debug: bool = False) -> None:
-    create_app().run(host=host, port=port, debug=debug)
+    if debug:
+        raise ValueError("the interactive debugger is unavailable on the research service")
+    from ..launcher import main as launch
+    launch(["--host", host, "--port", str(port)])

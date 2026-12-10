@@ -2,13 +2,48 @@ name: build-installers
 
 on:
   workflow_dispatch:
+    inputs:
+      stage:
+        description: Candidate build, admitted desktop build, or final draft staging
+        type: choice
+        options: [candidate, desktop, draft]
+        default: candidate
+      platform:
+        description: Existing platform artifact identifier
+        type: choice
+        options:
+          - VoynichWorkbench-linux-x86_64
+          - VoynichWorkbench-windows-x86_64
+          - VoynichWorkbench-macos-arm64
+        default: VoynichWorkbench-linux-x86_64
+      custody_runner:
+        description: JSON labels for an existing authorized runner with independently installed custody
+        type: string
+        default: '["self-hosted"]'
+      admitted_bundle:
+        description: Existing independently sealed and installed backend or final installer bundle
+        type: string
+      release_tag:
+        description: Existing version tag for draft staging
+        type: string
   push:
     tags: ["v*"]
 
+permissions:
+  contents: read
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PIP_DEFAULT_TIMEOUT: "30"
+  PIP_RETRIES: "1"
+
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.stage == 'candidate'
+    timeout-minutes: 35
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - os: ubuntu-latest
@@ -19,124 +54,256 @@ jobs:
             artifact: VoynichWorkbench-macos-arm64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          python-version: "3.11"
-
-      - name: Install dependencies
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11.16"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24.24.0"
+      - name: Install pinned dependencies
         run: |
-          pip install -r requirements.txt pyinstaller
-
+          python -m pip install --only-binary=:all: --no-deps --upgrade pip==26.3
+          python -m pip install --only-binary=:all: --no-deps -r requirements.lock -r build-requirements.lock
       - name: Run tests
         run: python -m pytest tests/ -q
-
+      - name: Prepare exact source and dependency identity
+        run: python tools/prepare_build.py --source-revision ${{ github.sha }}
       - name: Build executable
         run: pyinstaller --noconfirm voynich_workbench.spec
+      - name: Build native custody candidate
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          cargo +1.98.1 build --manifest-path native/custody/Cargo.toml --locked --release
+      - name: Prepare unsigned backend bundle
+        run: python tools/release_bundle.py prepare-backend --exe dist/VoynichWorkbench${{ runner.os == 'Windows' && '.exe' || '' }} --output dist/backend --source-revision ${{ github.sha }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ matrix.artifact }}
+          retention-days: 7
+          path: |
+            dist/backend/
+            native/custody/target/release/voynich-custodian
+            native/custody/target/release/voynich-custodian.exe
+          if-no-files-found: error
+
+  desktop:
+    if: github.event_name == 'workflow_dispatch' && inputs.stage == 'desktop'
+    runs-on: ${{ fromJSON(inputs.custody_runner) }}
+    timeout-minutes: 35
+    env:
+      KI_ADMITTED_BUNDLE: ${{ inputs.admitted_bundle }}
+      KI_PLATFORM_ARTIFACT: ${{ inputs.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11.16"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24.24.0"
+      - name: Install pinned build tools
+        run: |
+          python -m pip install --only-binary=:all: --no-deps --upgrade pip==26.3
+          python -m pip install --only-binary=:all: --no-deps -r requirements.lock -r build-requirements.lock
+      - name: Require the selected native platform
+        run: |
+          python -c "import os,platform,sys; expected={'VoynichWorkbench-linux-x86_64':('linux','x86_64'),'VoynichWorkbench-windows-x86_64':('win32','amd64'),'VoynichWorkbench-macos-arm64':('darwin','arm64')}[os.environ['KI_PLATFORM_ARTIFACT']]; sys.exit(0 if (sys.platform,platform.machine().lower())==expected else 'The selected platform does not match this existing runner.')"
+      - name: Stage the admitted backend
+        run: |
+          python -c "import os,runpy,sys; sys.argv=['tools/release_bundle.py','stage-backend','--bundle',os.environ['KI_ADMITTED_BUNDLE'],'--output','dist/backend','--source-revision',os.environ['GITHUB_SHA']]; runpy.run_path(sys.argv[0],run_name='__main__')"
+          python -c "from pathlib import Path; Path('release/evidence').mkdir(parents=True,exist_ok=True)"
+          python tools/release_bundle.py backend-command dist/backend -- --no-browser --port 5199 > release/backend-command.json
 
       - name: Smoke-test executable (unix)
+        id: backend_unix
         if: runner.os != 'Windows'
+        continue-on-error: true
         shell: bash
         run: |
-          ./dist/VoynichWorkbench --no-browser --port 5199 &
-          SERVER=$!
+          python -c 'import json,os; c=json.load(open("release/backend-command.json")); os.execv(c["executable"],[c["executable"],*c["arguments"]])' > release/evidence/backend.log 2>&1 &
+          BACKEND_PID=$!
+          trap 'kill "$BACKEND_PID" 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do
-            curl -sf http://127.0.0.1:5199/ >/dev/null && break
+            curl --noproxy '*' --connect-timeout 1 --max-time 2 -sf http://127.0.0.1:5199/ >/dev/null && break
             sleep 1
           done
-          curl -sf http://127.0.0.1:5199/ | grep -q "Voynich Decipherment Workbench"
-          kill $SERVER
+          set +e
+          curl --noproxy '*' --connect-timeout 1 --max-time 2 -sf http://127.0.0.1:5199/ | grep -q "Voynich Decipherment Workbench"
+          RESULT=$?
+          printf '%s' "$RESULT" > release/evidence/backend.exit
+          exit "$RESULT"
 
       - name: Smoke-test executable (windows)
+        id: backend_windows
         if: runner.os == 'Windows'
+        continue-on-error: true
         shell: pwsh
         run: |
-          $p = Start-Process -PassThru -FilePath dist\VoynichWorkbench.exe -ArgumentList "--no-browser","--port","5199"
-          $ok = $false
-          foreach ($i in 1..30) {
-            try {
-              $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5199/
-              if ($r.Content -match "Voynich Decipherment Workbench") { $ok = $true; break }
-            } catch { Start-Sleep 1 }
+          $command = Get-Content -Raw release/backend-command.json | ConvertFrom-Json
+          $info = [System.Diagnostics.ProcessStartInfo]::new()
+          $info.FileName = $command.executable
+          $info.UseShellExecute = $false
+          foreach ($argument in $command.arguments) { [void]$info.ArgumentList.Add([string]$argument) }
+          $process = [System.Diagnostics.Process]::Start($info)
+          $result = 1
+          try {
+            foreach ($i in 1..30) {
+              try {
+                $r = Invoke-WebRequest -NoProxy -UseBasicParsing -TimeoutSec 2 http://127.0.0.1:5199/
+                if ($r.Content -match "Voynich Decipherment Workbench") { $result = 0; break }
+              } catch { Start-Sleep 1 }
+            }
+          } finally {
+            if (-not $process.HasExited) { $process.Kill(); [void]$process.WaitForExit(5000) }
+            Set-Content -NoNewline -Encoding utf8 release/evidence/backend.exit ([string]$result)
           }
-          Stop-Process -Id $p.Id -Force
-          if (-not $ok) { exit 1 }
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
+          exit $result
 
       - name: Build desktop app (Electron)
         working-directory: electron
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
-          npm install --no-audit --no-fund
-          npx electron-builder --publish never
+          npm ci --no-audit --no-fund
+          node node_modules/electron/install.js
+          node node_modules/electron-builder/cli.js --publish never
 
       - name: Smoke-test desktop app (linux)
+        id: desktop_linux
         if: runner.os == 'Linux'
+        continue-on-error: true
+        shell: bash
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q xvfb
-          xvfb-run -a ./electron/dist-electron/linux-unpacked/voynich-workbench-desktop \
-            --smoke --no-sandbox
+          set +e
+          xvfb-run -a ./electron/dist-electron/linux-unpacked/voynich-workbench-desktop --smoke --no-sandbox > release/evidence/desktop.log 2>&1
+          RESULT=$?
+          printf '%s' "$RESULT" > release/evidence/desktop.exit
+          exit "$RESULT"
 
       - name: Smoke-test desktop app (macos)
+        id: desktop_macos
         if: runner.os == 'macOS'
+        continue-on-error: true
+        shell: bash
         run: |
-          "./electron/dist-electron/mac-arm64/Voynich Workbench.app/Contents/MacOS/Voynich Workbench" --smoke
+          set +e
+          "./electron/dist-electron/mac-arm64/Voynich Workbench.app/Contents/MacOS/Voynich Workbench" --smoke > release/evidence/desktop.log 2>&1
+          RESULT=$?
+          printf '%s' "$RESULT" > release/evidence/desktop.exit
+          exit "$RESULT"
 
       - name: Smoke-test desktop app (windows)
+        id: desktop_windows
         if: runner.os == 'Windows'
+        continue-on-error: true
         shell: pwsh
         run: |
           $exe = "electron\dist-electron\win-unpacked\Voynich Workbench.exe"
           $p = Start-Process -PassThru -Wait -FilePath $exe -ArgumentList "--smoke"
-          if ($p.ExitCode -ne 0) { exit 1 }
+          Set-Content -NoNewline -Encoding utf8 release/evidence/desktop.exit ([string]$p.ExitCode)
+          exit $p.ExitCode
+
+      - name: Retain exact smoke outcomes
+        if: always()
+        env:
+          KI_BACKEND_OUTCOME: ${{ steps.backend_unix.outcome == 'skipped' && steps.backend_windows.outcome || steps.backend_unix.outcome }}
+          KI_DESKTOP_OUTCOME: ${{ runner.os == 'Windows' && steps.desktop_windows.outcome || (runner.os == 'macOS' && steps.desktop_macos.outcome || steps.desktop_linux.outcome) }}
+        shell: python
+        run: |
+          import json, os, pathlib, platform, sys
+          destination = pathlib.Path("release/evidence")
+          destination.mkdir(parents=True, exist_ok=True)
+          command_path = pathlib.Path("release/backend-command.json")
+          command = json.loads(command_path.read_text(encoding="utf-8-sig")) if command_path.is_file() else {}
+          for name, check in (("backend", "backend-loopback"), ("desktop", "desktop-shell")):
+              status = os.environ.get("KI_" + name.upper() + "_OUTCOME", "")
+              exit_file = destination / (name + ".exit")
+              code = int(exit_file.read_text(encoding="utf-8-sig").strip()) if exit_file.is_file() else None
+              observed = "PASSED" if status == "success" and code == 0 else ("CANCELLED" if status == "cancelled" else ("FAILED" if status == "failure" or code is not None else "UNRUN"))
+              value = {"schema": "ki.voynich.release-smoke.v1", "version": 1, "check": check,
+                       "status": observed, "source_revision": os.environ["GITHUB_SHA"],
+                       "platform": {"linux": "linux", "win32": "windows", "darwin": "macos"}[sys.platform],
+                       "architecture": "aarch64" if platform.machine().lower() in ("arm64", "aarch64") else "x86_64",
+                       "exit_code": code, "backend_manifest_sha512": command.get("backend_manifest_sha512")}
+              (destination / (name + ".json")).write_text(json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
+
+      - name: Require both preserved smoke paths to pass
+        shell: python
+        run: |
+          import json, pathlib
+          for name in ("backend", "desktop"):
+              record = json.loads(pathlib.Path("release/evidence", name + ".json").read_text())
+              if record["status"] != "PASSED":
+                  raise SystemExit(name + " smoke did not pass; its raw outcome remains retained.")
 
       - name: Package (linux)
         if: runner.os == 'Linux'
+        shell: bash
         run: |
           mkdir -p out
-          tar -czf out/${{ matrix.artifact }}.tar.gz -C dist VoynichWorkbench
-          cp "electron/dist-electron/Voynich Workbench-"*.AppImage \
-             out/${{ matrix.artifact }}.AppImage
+          tar -czf "out/${KI_PLATFORM_ARTIFACT}.tar.gz" -C dist/backend .
+          cp "electron/dist-electron/Voynich Workbench-"*.AppImage "out/${KI_PLATFORM_ARTIFACT}.AppImage"
 
       - name: Package (macos)
         if: runner.os == 'macOS'
+        shell: bash
         run: |
           mkdir -p out
-          cp "electron/dist-electron/Voynich Workbench-"*.dmg \
-             out/${{ matrix.artifact }}.dmg
-          tar -czf out/${{ matrix.artifact }}-cli.tar.gz -C dist VoynichWorkbench
+          cp "electron/dist-electron/Voynich Workbench-"*.dmg "out/${KI_PLATFORM_ARTIFACT}.dmg"
+          tar -czf "out/${KI_PLATFORM_ARTIFACT}-cli.tar.gz" -C dist/backend .
 
       - name: Package (windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item "electron\dist-electron\Voynich Workbench Setup *.exe" `
-            out\${{ matrix.artifact }}-Setup.exe
-          Compress-Archive -Path dist\VoynichWorkbench.exe `
-            -DestinationPath out\${{ matrix.artifact }}-cli.zip
+          Copy-Item "electron\dist-electron\Voynich Workbench Setup *.exe" ("out\" + $env:KI_PLATFORM_ARTIFACT + "-Setup.exe")
+          Compress-Archive -Path dist\backend\* -DestinationPath ("out\" + $env:KI_PLATFORM_ARTIFACT + "-cli.zip")
 
-      - uses: actions/upload-artifact@v4
+      - name: Prepare final installer candidate
+        run: |
+          python -c "import os,runpy,sys; sys.argv=['tools/release_bundle.py','prepare-installers','--input','out','--output','release/candidate-'+os.environ['KI_PLATFORM_ARTIFACT']+'-'+os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT'],'--backend-bundle','dist/backend','--source-revision',os.environ['GITHUB_SHA'],'--smoke-evidence','release/evidence/backend.json','--smoke-evidence','release/evidence/desktop.json']; runpy.run_path(sys.argv[0],run_name='__main__')"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
         with:
-          name: ${{ matrix.artifact }}
-          path: out/*
+          name: ${{ inputs.platform }}
+          retention-days: 7
+          path: |
+            out/*
+            release/evidence/
+            release/candidate-*/
+          if-no-files-found: error
 
   release:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && inputs.stage == 'draft'
+    runs-on: ${{ fromJSON(inputs.custody_runner) }}
+    timeout-minutes: 30
     permissions:
       contents: write
+    env:
+      KI_ADMITTED_BUNDLE: ${{ inputs.admitted_bundle }}
+      KI_RELEASE_TAG: ${{ inputs.release_tag }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          path: artifacts
-          merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          files: artifacts/*
-          generate_release_notes: true
+          python-version: "3.11.16"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24.24.0"
+      - name: Stage the current sealed installer release
+        run: |
+          python -c "import os,runpy,sys; sys.argv=['tools/release_bundle.py','finalize',os.environ['KI_ADMITTED_BUNDLE'],'--output','out/publish']; runpy.run_path(sys.argv[0],run_name='__main__')"
+      - name: Stage authenticated GitHub draft for owner approval
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node --input-type=module -e "import process from 'node:process'; process.argv=['node','tools/publish_release.mjs','--bundle',process.env.KI_ADMITTED_BUNDLE,'--tag',process.env.KI_RELEASE_TAG,'--source-revision',process.env.GITHUB_SHA]; await import('./tools/publish_release.mjs');"
